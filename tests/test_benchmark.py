@@ -2,7 +2,11 @@
 
 from __future__ import annotations
 
+import json
 import math
+import subprocess
+import sys
+from pathlib import Path
 
 import pytest
 
@@ -106,3 +110,96 @@ def test_load_raw_latencies_reads_samples_and_tolerates_a_missing_file(tmp_path)
 
     missing.write_text("trial,latency_ms\n1,101.5\n1,98.5\n", encoding="utf-8")
     assert load_raw_latencies(missing) == [101.5, 98.5]
+
+
+def run_benchmark(path, *args):
+    script = Path(__file__).resolve().parents[1] / "scripts" / "benchmark.py"
+    return subprocess.run(
+        [sys.executable, str(script), "--csv", str(path), *args],
+        capture_output=True,
+        text=True,
+        cwd=script.parents[1],
+        check=False,
+    )
+
+
+def test_cli_never_uses_the_baseline_for_an_unrelated_summary(tmp_path):
+    summary = tmp_path / "second.csv"
+    summary.write_text("trial,error_m,latency_p50_ms\n1,0.8,90\n", encoding="utf-8")
+    (tmp_path / "latency_raw.csv").write_text("trial,latency_ms\n1,10\n", encoding="utf-8")
+
+    result = run_benchmark(summary)
+    assert result.returncode == 0, result.stderr
+    report = json.loads(result.stdout)
+    assert report["latency_p50_ms"] == 90
+    assert report["latency_p95_ms"] is None
+    assert "per-trial" in report["latency_source"]
+
+    sidecar = tmp_path / "second_latency_raw.csv"
+    sidecar.write_text("trial,latency_ms\n1,80\n1,100\n", encoding="utf-8")
+    result = run_benchmark(summary)
+    assert result.returncode == 0, result.stderr
+    assert json.loads(result.stdout)["latency_p95_ms"] == pytest.approx(99.0)
+    assert "2 raw samples" in run_benchmark(summary, "--markdown").stdout
+
+
+def test_cli_uses_json_null_when_no_measurements_exist(tmp_path):
+    summary = tmp_path / "landing_error.csv"
+    summary.write_text("trial,error_m,latency_p50_ms\n", encoding="utf-8")
+    result = run_benchmark(summary)
+    assert result.returncode == 0, result.stderr
+    assert "NaN" not in result.stdout
+    report = json.loads(result.stdout)
+    assert report["trials"] == 0
+    assert report["success_rate"] is report["error_median_m"] is report["latency_p95_ms"] is None
+
+
+def test_cli_checks_explicit_sample_files_and_their_trial_ids(tmp_path):
+    summary = tmp_path / "second.csv"
+    summary.write_text("trial,error_m,latency_p50_ms\n3,0.9,150\n4,0.1,\n", encoding="utf-8")
+    raw = tmp_path / "legacy.csv"
+    missing = run_benchmark(summary, "--raw", str(raw))
+    assert missing.returncode != 0 and "legacy.csv" in missing.stderr
+    raw.write_text("trial,latency_ms\n3,150\n8,20\n", encoding="utf-8")
+    wrong = run_benchmark(summary, "--raw", str(raw))
+    assert wrong.returncode != 0 and "trial" in wrong.stderr
+    raw.write_text("trial,latency_ms\n3,150\n", encoding="utf-8")
+    valid = run_benchmark(summary, "--raw", str(raw))
+    assert valid.returncode == 0, valid.stderr
+    assert json.loads(valid.stdout)["latency_p95_ms"] == 150
+    summary.write_text("trial,error_m,latency_p50_ms\n3,0.9,150\n4,0.1,200\n", encoding="utf-8")
+    partial = run_benchmark(summary, "--raw", str(raw))
+    assert partial.returncode != 0 and "trial" in partial.stderr
+
+
+def test_invalid_measurements_cannot_make_successes_or_nonstandard_json(tmp_path):
+    summary = tmp_path / "landing_error.csv"
+    for invalid in ("-1", "inf", "nan", "broken"):
+        summary.write_text(f"trial,error_m\n1,{invalid}\n", encoding="utf-8")
+        result = run_benchmark(summary)
+        assert result.returncode != 0 and "error_m" in result.stderr
+        assert "Traceback" not in result.stderr
+    summary.write_text("trial,error_m\n1,1\n", encoding="utf-8")
+    raw = tmp_path / "latency_raw.csv"
+    raw.write_text("trial,latency_ms\n1,NaN\n", encoding="utf-8")
+    result = run_benchmark(summary)
+    assert result.returncode != 0 and "latency_ms" in result.stderr
+    assert "Traceback" not in result.stderr
+    assert "tolerance" in run_benchmark(summary, "--tolerance", "-1").stderr
+
+
+def test_cli_reports_the_number_of_raw_samples_not_the_number_of_trial_medians(tmp_path):
+    header = "trial,error_m,latency_p50_ms\n"
+    (tmp_path / "landing_error.csv").write_text(header + "1,0.8,10\n2,0.4,50\n", encoding="utf-8")
+    (tmp_path / "latency_raw.csv").write_text(
+        "trial,latency_ms\n1,10\n1,10\n2,50\n", encoding="utf-8"
+    )
+    (tmp_path / "other.csv").write_text(header + "1,0.9,25\n", encoding="utf-8")
+    baseline = json.loads(run_benchmark(tmp_path / "landing_error.csv").stdout)
+    other = json.loads(run_benchmark(tmp_path / "other.csv").stdout)
+    assert (baseline["trials"], baseline["latency_samples"]) == (2, 3)
+    assert baseline["latency_p50_ms"] == 10
+    assert baseline["latency_p95_ms"] == pytest.approx(46)
+    assert (other["trials"], other["latency_samples"]) == (1, 0)
+    assert other["latency_p50_ms"] == 25
+    assert other["latency_p95_ms"] is None

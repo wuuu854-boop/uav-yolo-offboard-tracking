@@ -7,6 +7,22 @@ Notable changes to this project. The format follows
 
 ## [Unreleased]
 
+## [0.49.0] - 2026-12-15
+
+### Fixed
+
+- Pair each experiment with its own raw latency file. Previously a separate
+  scenario in the baseline directory could inherit all 18,222 baseline samples.
+  Legacy paths can be passed explicitly with `--raw`.
+- Check sample trial IDs and reject invalid measurements. The benchmark emits
+  strict JSON, includes the raw sample count and sorts each distribution once.
+- Compare the README unit count to actual pytest collection, including parameter
+  cases, and fail when collection fails. CI also checks the runtime lock and
+  propagates collection failures during image builds.
+
+The nine baseline trials and the six YOLO trials are unchanged. No new flights
+were run for this release.
+
 ## [0.48.0] - 2026-11-26
 
 ### Changed
