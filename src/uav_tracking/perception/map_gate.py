@@ -53,6 +53,7 @@ def project_depth(
     max_depth_m: float = 12.0,
     min_height_m: float = 2.5,
     max_height_m: float = 5.5,
+    roi_fraction: float = 1.0,
 ) -> list[Point]:
     """Project sampled z-depth pixels into local ENU, keeping a height band."""
     camera = camera or CameraIntrinsics()
@@ -71,6 +72,8 @@ def project_depth(
         raise ValueError("min_depth_m must be < max_depth_m and non-negative")
     if not (0.0 <= min_height_m < max_height_m):
         raise ValueError("min_height_m must be < max_height_m and non-negative")
+    if not (0.0 < roi_fraction <= 1.0):
+        raise ValueError("roi_fraction must be in (0, 1]")
 
     east, north, altitude = (float(v) for v in position_enu)
     yaw = float(yaw_rad)
@@ -83,8 +86,12 @@ def project_depth(
     right_unit = (math.sin(yaw), -math.cos(yaw))
 
     points: list[Point] = []
-    for v in range(0, camera.height, sample_px):
-        for u in range(0, camera.width, sample_px):
+    u0 = int(round((1.0 - roi_fraction) * camera.width / 2.0))
+    u1 = camera.width - u0
+    v0 = int(round((1.0 - roi_fraction) * camera.height / 2.0))
+    v1 = camera.height - v0
+    for v in range(v0, v1, sample_px):
+        for u in range(u0, u1, sample_px):
             z = float(depth[v, u])
             if not math.isfinite(z) or z < min_depth_m or z > max_depth_m:
                 continue
@@ -168,6 +175,7 @@ class OccupancyGrid:
         self.width = int(math.ceil((x_max - x_min) / self.resolution_m))
         self.height = int(math.ceil((y_max - y_min) / self.resolution_m))
         self.counts: dict[tuple[int, int], int] = {}
+        self.free: set[tuple[int, int]] = set()
 
     def index(self, x: float, y: float) -> tuple[int, int] | None:
         x_min, x_max, y_min, y_max = self.bounds
@@ -182,6 +190,32 @@ class OccupancyGrid:
             cell = self.index(x, y)
             if cell is not None:
                 self.counts[cell] = self.counts.get(cell, 0) + 1
+
+    def add_points_with_rays(self, points: list[Point], sensor_xy: Point) -> None:
+        """Add hits and mark the free cells along each sensor ray.
+
+        Cells before the endpoint are observed free; the endpoint is a hit. This
+        is what lets the planner distinguish "unoccupied because unseen" from
+        "observed free".
+        """
+        self.add_points(points)
+        sensor_cell = self.index(*sensor_xy)
+        if sensor_cell is not None:
+            self.free.add(sensor_cell)
+        for x, y in points:
+            distance = math.hypot(x - sensor_xy[0], y - sensor_xy[1])
+            steps = max(1, int(math.ceil(distance / max(self.resolution_m / 2.0, 1e-6))))
+            for index in range(steps):
+                t = index / steps
+                cell = self.index(
+                    sensor_xy[0] + (x - sensor_xy[0]) * t,
+                    sensor_xy[1] + (y - sensor_xy[1]) * t,
+                )
+                if cell is not None:
+                    self.free.add(cell)
+
+    def observed_cells(self) -> set[tuple[int, int]]:
+        return set(self.counts) | self.free
 
     def occupied_cells(self, min_points: int = 2) -> set[tuple[int, int]]:
         if min_points < 1:
@@ -224,6 +258,35 @@ class OccupancyGrid:
             if len(component) >= min_component:
                 kept.update(component)
         return kept
+
+    def closed_cells(
+        self,
+        min_points: int = 2,
+        min_component: int = 3,
+        radius: int = 1,
+    ) -> set[tuple[int, int]]:
+        """Morphological closing: bridge small gaps in a wall/column.
+
+        A depth wall is physically continuous; a few missing cells in a sparse
+        frame should not become a doorway. Closing with a 1-2 cell disk bridges
+        such gaps without inventing large obstacles.
+        """
+        if radius < 0:
+            raise ValueError("radius must be non-negative")
+        occupied = self.filtered_cells(min_points, 0, min_component)
+        if radius == 0 or not occupied:
+            return occupied
+        offsets = [
+            (di, dj)
+            for di in range(-radius, radius + 1)
+            for dj in range(-radius, radius + 1)
+            if di * di + dj * dj <= radius * radius
+        ]
+        dilated = {(i + di, j + dj) for i, j in occupied for di, dj in offsets}
+        # A dilation is intentionally conservative here: it bridges a one-cell
+        # sparse gap and slightly thickens the wall. The planner adds its own
+        # inflation on top, so the path stays outside this conservative surface.
+        return dilated | occupied
 
     def cell_centre(self, cell: tuple[int, int]) -> Point:
         x_min, _, y_min, _ = self.bounds

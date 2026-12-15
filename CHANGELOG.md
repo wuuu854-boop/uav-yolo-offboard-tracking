@@ -7,6 +7,191 @@ Notable changes to this project. The format follows
 
 ## [Unreleased]
 
+## [0.48.0] - 2026-11-26
+
+### Changed
+
+- **Gate-world map SITL also fails to produce a route.** g1: coverage 0.30, no
+  reachable frontier, held, target error 6.24 m, 0 contacts.
+- Records the full map-SITL tally: 9 early trials + h1–h5 + g1 = **15 attempts,
+  0 acceptance**. Best is h2 (moved ~2.5 m, 0 contacts, clearance 1.235 m, no
+  goal).
+
+### Why
+
+With a single forward depth camera, a 2-D occupancy grid and the current
+known-free/frontier planner, the map branch cannot produce a connected route to
+the goal. The gate doorway was the last scenario with a real observed free
+corridor; it also yields no frontier. Further parameter changes are not evidence
+of progress. The default 20/20 flight missions remain unchanged.
+
+## [0.47.0] - 2026-11-26
+
+### Added
+
+- **Active yaw scan for the map branch**: initial 12 s ±80° sweep and an optional
+  continuous sweep. Coverage rises to 0.72–0.80, but the reachable frontier chain
+  still does not lead around the wall.
+- SITL h3–h5: 0 contacts each; h4 moved to (0.03, -1.27); h5 stalled with a
+  westward frontier. Target errors 5.13–5.97 m.
+
+### Why
+
+Scanning improves observation but not the connected known-free route. The map
+branch remains experimental and cannot meet the 20-run acceptance with the
+current forward-depth/2-D approach; this is recorded rather than hidden.
+
+## [0.46.0] - 2026-11-26
+
+### Added
+
+- **Experimental receding-horizon map integration.** `map_planner_node.py`
+  accumulates observed-free space and publishes either a known-free goal path or
+  a known-free frontier path. The offboard map branch is opt-in
+  (`global_map_planning`), so default missions are unchanged.
+- SITL h2 moved ~2.5 m with **0 contacts** and 1.235 m clearance before losing a
+  reachable frontier; target error 2.26 m. h1 held with 4.04 m error.
+
+### Why
+
+The frontier loop is the right direction but the single forward frame does not
+observe enough connected free space; coverage collapses as the vehicle moves. This
+release preserves the experiment and its failures; no map acceptance is claimed.
+
+## [0.45.0] - 2026-11-26
+
+### Added
+
+- **Receding-horizon frontier selection** (`planning/frontier.py`): find
+  observed-free cells adjacent to unknown space and plan a known-free path to the
+  best one. Offline result: frontier at 0.69 m, path 0.69 m, total cost 5.33 m;
+  final goal still only 23% corridor coverage.
+- `make frontier-plan`, `docs/frontier.md`, and 3 frontier tests.
+
+### Why
+
+The map cannot observe a route around the wall from one frame. Instead of flying
+through unknown space, the planner should move to the observed frontier and look
+again. This is the algorithmic step needed before a receding-horizon SITL loop;
+no flight is claimed.
+
+## [0.44.0] - 2026-11-26
+
+### Added
+
+- **Corridor coverage diagnostic** (`perception/map_quality.py`): samples a
+  straight start-goal corridor and reports free/blocked/unknown fractions.
+- Measured the v0.43 path: **5.1% observed free** (2 free, 0 occupied, 37 unknown
+  cells), so the path is geometrically clear but almost entirely unobserved.
+
+### Why
+
+Closing the wall gaps (v0.43) fixed one failure mode, not the core one: the route
+must be observed. This release records the 5.1% path coverage and makes the
+missing scan/coverage explicit; no flight is attempted.
+
+## [0.43.0] - 2026-11-26
+
+### Fixed
+
+- **Sparse wall gaps are closed before planning.** `OccupancyGrid.closed_cells`
+  applies a conservative 2-cell dilation; `plan_grid_path(close_radius=2)` uses
+  it. The offline path is now 5.86 m with 1.414 m clearance (was 4.42 m / 0.901 m
+  and crossed a one-cell sparse gap).
+- Adds `--close-radius` and a closing unit test.
+
+### Why
+
+The SITL through-wall paths came from one-cell gaps in the sparse wall. Bridging
+them before inflation makes the planner go around the wall. This is still an
+offline result; the known-free gate and Phase B SITL remain open.
+
+## [0.42.0] - 2026-11-26
+
+### Fixed
+
+- **Unknown space is no longer treated as free.** `OccupancyGrid` can mark sensor
+  rays free, and `plan_grid_path(require_known_free=True)` blocks never-observed
+  cells. The v0.40 path to 9.5 m is rejected (`goal is not observed free`), which
+  explains how SITL A* found a gap through a sparse wall map.
+- Adds two planner tests for known-free paths and unknown-goal rejection.
+
+### Why
+
+The SITL map integration failed because the planner assumed unseen cells were
+free. The strict check demonstrates the bug without flying and sets the next
+requirement: free-space coverage/scanning before any map SITL.
+
+## [0.41.0] - 2026-11-26
+
+### Changed
+
+- **SITL map-planner integration attempted and reverted.** Nine trials produced
+  an empty/incomplete wall map, paths through unseen gaps, and contacts up to
+  257. The best run landed at 0.173 m with 0 contacts but clipped the wall at
+  0.227 m clearance. No map-planner code is merged; no map SITL claim.
+- Added `docs/map-integration.md` and `results/map_integration_trials.md` with the
+  trial table and root causes.
+
+### Why
+
+The offline two-frame gate is not a completeness gate. At first use the wall is
+only a few cells; A* finds a gap that is not there. Accumulated frames add
+outliers and can make the goal "inside an inflated obstacle". The next design
+needs a map-completeness gate, wall extraction and moving multi-frame updates
+before another SITL attempt.
+
+## [0.40.0] - 2026-11-26
+
+### Added
+
+- **Offline grid A* on the Phase A map.** `make grid-plan` builds the occupancy
+  grid from the sidecar-bound avoidance frame and plans around the wall:
+  **4 points, 4.42 m, 1.39 ms, 0.901 m minimum grid clearance, PASS**.
+- Pure `planning/grid_planner.py` with 4 unit tests (gap, no path, blocked start,
+  outside bounds).
+
+### Why
+
+Phase B needs a planner that is correct on the map before it is wired into ROS.
+The offline result proves the grid cells are usable; it is not a SITL claim. The
+next step is map-ready/replan integration and the 20-run SITL acceptance.
+
+## [0.39.0] - 2026-11-26
+
+### Fixed
+
+- **Phase A closed: two recorded frames pass the map gate.** A central **60% ROI**
+  removes the edge background that dominated the close avoidance frame. Search:
+  320 points, 97.8% within 1 m, 61 cells, precision **0.967**. Avoidance (with
+  pose sidecar, 4 m depth limit): 756 points, 99.2% within 1 m, 62 cells,
+  precision **0.968**. The 1.0 m/0.80 thresholds are unchanged.
+- Adds `make map-gate-avoidance` and the sidecar-bound frame evidence.
+
+### Why
+
+The second-pair failure was edge background, not the grid algorithm: the wall
+fills the centre, while the FOV edges see open sky/ground beyond it. The ROI is
+the obstacle corridor. This closes Phase A and allows the occupancy planner work
+to start; no map SITL is claimed yet.
+
+## [0.38.0] - 2026-11-26
+
+### Fixed
+
+- **Frame-pose binding.** The recorder now writes a JSON sidecar beside every
+  saved depth frame with the pose, timestamp, nearest distance, stop event and
+  image size. It also refuses to save a stop below 3.0 m, which previously let a
+  landing-descent stop overwrite the wall frame.
+- `make map-gate` reads the sidecar automatically; `--max-depth` is exposed.
+
+### Why
+
+The avoidance second-pair failure was first blamed on guessing the CSV row. The
+sidecar removed that ambiguity. The second pair still fails (58.3% within 1 m,
+grid precision 0.691), so Phase A remains open; this release fixes the capture
+bug, not the camera/extrinsic error.
+
 ## [0.37.0] - 2026-11-13
 
 ### Fixed
