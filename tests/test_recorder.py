@@ -99,6 +99,20 @@ def test_latency_samples_are_kept_next_to_the_summary(tmp_path):
     assert lines[1].startswith("1,100")
 
 
+def test_recorders_in_one_directory_keep_each_experiments_samples_separate(tmp_path):
+    for summary, delay in [("landing_error.csv", 10.0), ("second.csv", 90.0)]:
+        recorder = MissionRecorder(tmp_path / summary, GROUND_TRUTH)
+        recorder.start_trial()
+        recorder.add_latency(delay)
+        recorder.finish_trial((0.0, 0.0))
+
+    assert (tmp_path / "latency_raw.csv").read_text().splitlines() == ["trial,latency_ms", "1,10.0"]
+    assert (tmp_path / "second_latency_raw.csv").read_text().splitlines() == [
+        "trial,latency_ms",
+        "1,90.0",
+    ]
+
+
 def test_without_latency_samples_no_raw_file_is_created(tmp_path):
     path = tmp_path / "landing_error.csv"
     recorder = MissionRecorder(path, GROUND_TRUTH)

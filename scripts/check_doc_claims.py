@@ -6,38 +6,43 @@ sentence "93 tests" cannot survive a commit that deletes or adds tests.
 
     python3 scripts/check_doc_claims.py
 
-The count is taken from `def test_` definitions, which matches pytest collection
-as long as the suite does not use parametrisation (it does not, on purpose: a
-parametrised count is harder to quote honestly).
+Count the items collected by pytest, including each parameter case and class
+method. ROS integration tests have their own workflow and separate claims.
 """
 
 from __future__ import annotations
 
+import io
 import re
 import sys
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
+
+import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 README = REPO_ROOT / "README.md"
-TEST_DEF = re.compile(r"^def test_", re.MULTILINE)
-README_CLAIM = re.compile(r"\((\d+) tests\)")
+README_CLAIM = re.compile(r"`pytest` \((\d+) tests\)")
 README_BADGE = re.compile(r"badge/tests-(\d+)-")
 
 
-def count_tests(root: Path = REPO_ROOT / "tests") -> int:
-    """Count unit tests only.
+class _Collected:
+    count = 0
 
-    ``tests/ros`` is excluded: those tests need a sourced ROS 2 environment, so
-    pytest skips the module as a whole elsewhere and the collectable total would
-    disagree with the file count. They are covered by the `ROS build` workflow
-    instead, and the README says so separately.
-    """
-    total = 0
-    for path in root.rglob("test_*.py"):
-        if "ros" in path.relative_to(root).parts:
-            continue
-        total += len(TEST_DEF.findall(path.read_text(encoding="utf-8")))
-    return total
+    def pytest_collection_finish(self, session: pytest.Session) -> None:
+        self.count = len(session.items)
+
+
+def count_tests(root: Path = REPO_ROOT / "tests") -> int:
+    """Count unit cases without executing them or parsing pytest's terminal output."""
+    collector = _Collected()
+    output = io.StringIO()
+    args = ["--collect-only", "-q", "--ignore", str(root / "ros"), str(root)]
+    with redirect_stdout(output), redirect_stderr(output):
+        status = pytest.main(args, plugins=[collector])
+    if status not in (pytest.ExitCode.OK, pytest.ExitCode.NO_TESTS_COLLECTED):
+        raise RuntimeError(f"pytest collection failed:\n{output.getvalue()}")
+    return collector.count
 
 
 def claimed_tests(readme: Path = README) -> int | None:
@@ -52,11 +57,15 @@ def claimed_badge(readme: Path = README) -> int | None:
 
 
 def main() -> int:
-    actual = count_tests()
+    try:
+        actual = count_tests()
+    except RuntimeError as exc:
+        print(exc, file=sys.stderr)
+        return 1
 
     badge = claimed_badge()
     if badge is not None and badge != actual:
-        print(f"README badge claims {badge} tests, the suite defines {actual}")
+        print(f"README badge claims {badge} tests, pytest collected {actual}")
         return 1
 
     claimed = claimed_tests()
@@ -64,10 +73,10 @@ def main() -> int:
         print("README does not state a test count; nothing to check")
         return 0
     if claimed != actual:
-        print(f"README claims {claimed} tests, the suite defines {actual}")
+        print(f"README claims {claimed} tests, pytest collected {actual}")
         print("Update README.md (or add the tests) in the same commit.")
         return 1
-    print(f"OK: README and the suite agree on {actual} tests")
+    print(f"OK: README and pytest agree on {actual} unit tests")
     return 0
 
 

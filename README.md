@@ -5,7 +5,7 @@
 [![Release](https://img.shields.io/github/v/release/wuuu854-boop/uav-yolo-offboard-tracking?include_prereleases&sort=semver)](https://github.com/wuuu854-boop/uav-yolo-offboard-tracking/releases)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Python 3.10](https://img.shields.io/badge/python-3.10-blue.svg)](https://www.python.org/)
-[![Tests](https://img.shields.io/badge/tests-463-brightgreen)](https://github.com/wuuu854-boop/uav-yolo-offboard-tracking/actions/workflows/ci.yml)
+[![Tests](https://img.shields.io/badge/tests-473-brightgreen)](https://github.com/wuuu854-boop/uav-yolo-offboard-tracking/actions/workflows/ci.yml)
 
 **UAV vision in the loop, measured.** Detection → pixel-to-ground projection → PX4 Offboard approach in Gazebo SITL, plus a forward depth camera that stops the approach before a wall — with a trial harness that turns every run into a CSV row and an environment doctor that diagnoses this stack's setup failures.
 
@@ -66,10 +66,14 @@ threshold, flown six times on the same target:
 | Success (landing error ≤ 1.5 m) | **9/9** | **6/6** |
 | Landing error, median | **0.73 m** | 1.15 m |
 | Landing error, worst | 1.28 m | 1.32 m |
-| End-to-end latency, p50 | 143 ms | 169 ms |
+| Pooled latency, p50 | 143 ms | Raw samples unavailable |
+| Median of per-trial latency medians | 143 ms | 169 ms |
 
 Source: [`results/v05_yolo_real.csv`](results/v05_yolo_real.csv) for the YOLO
-rows; the baseline column is the nine-trial set above.
+rows. Run `python3 scripts/benchmark.py --csv results/v05_yolo_real.csv --markdown`
+to reproduce the YOLO summary. Only the baseline has raw latency samples.
+The two backends use different target sets, so these numbers describe each
+experiment separately.
 
 The model is narrow on purpose: 59 auto-labelled frames from two captured
 flights. The labels themselves are geometry — the colour baseline finds the cube,
@@ -419,7 +423,8 @@ Gazebo rendered headless through WSL2.
 
 | Layer | Status | Evidence |
 |---|---|---|
-| Geometry, frame conversions, mission logic, recorder | ✅ verified | `pytest` (463 tests) + `make demo` || YOLO letterbox / decode / NMS | ✅ verified | `tests/test_yolo.py` (13 tests) |
+| Geometry, frame conversions, mission logic, recorder | ✅ verified | `pytest` (473 tests) + `make demo` |
+| YOLO letterbox / decode / NMS | ✅ verified | `tests/test_yolo.py` (17 tests) |
 | Cross-frame identity (`track_id`) | ✅ verified | `tests/test_tracking.py` (12 tests) + a ROS test that the id survives two frames |
 | ROS 2 packages build, both nodes run | ✅ verified in CI | `ROS build` workflow on `ros:humble`: detector against synthetic images, controller against fake PX4 traffic |
 | Version matrix, world structure, camera intrinsics | ✅ checked | `make doctor`, `check_world_targets.py` in CI |

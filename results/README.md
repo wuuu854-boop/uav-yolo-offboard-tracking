@@ -9,7 +9,7 @@ README and in the resume, so they are written by scripts, never by hand.
 | `latency_raw.csv` | same recorder, same run | every latency sample, so the run's p95 is computed by pooling rather than by averaging per-trial percentiles |
 | `state_trace.csv` | `src/uav_tracking/control/trace.py` during `make e2e` | one row per state change: when the mission armed, hovered, searched, landed, and why |
 | `v02_validation.csv` | three runs with the v0.2.0 safety constraints | 0.94 / 1.01 / 1.49 m, all within tolerance; the nine-row table above stays the v0.1.0 measurement |
-| `v03_yolo_trials.csv` | four runs with the YOLO backend and hard negatives | one within tolerance (0.52 m), three at 2.2–2.4 m; kept as the evidence for `docs/model.md` |
+| `v03_yolo_trials.csv` | seven early YOLO runs | two within 1.5 m (0.515 and 0.638 m), five outside tolerance |
 | `backend_comparison.txt` | both backends on the same 30 recorded frames and poses | mean difference (+0.49, +0.35) m — the per-frame projection is close; the trial error is closed-loop |
 | `yolo_close_range.txt` | the same comparison on a YOLO flight, 30 frames | (+0.52, +0.39) m — the bias is stable across both backends' flights |
 | `yolo_failure_trial2.txt`, `yolo_failure_trial3.txt` | replay of the two failing YOLO trials | both backends' projections swing ~1 m near the target while their difference stays ~0.6 m: the swing is the flat-nadir projection under pitch, not the detector |
@@ -117,7 +117,7 @@ README and in the resume, so they are written by scripts, never by hand.
 | `detections.geojson` | `scripts/export_geojson.py` on the moving-target capture | 88 Point features with track id, timestamp and ENU offsets — the GIS-ready deliverable an inspection operator asks for |
 | `qa_moving.json` | `scripts/qa_report.py` on the moving-target capture | the asset was 3 m from its declared position, and the report says so (association 7.1 m, FAIL) |
 | `qa_north.json` | the same report with the asset position passed in | median association drops from 4.95 m to 0.62 m when the asset is where it actually was |
-| `latency.csv` | `scripts/benchmark.py` (via `make bench`) | aggregate error/latency statistics for the README table |
+| `latency.csv` | reserved schema | Header only. `make bench` prints its table to stdout. |
 | `projection_error.csv` | W2 static test | pixel-to-ground error against the three known target coordinates |
 | `detection_bench.csv` | `scripts/verify_model.py` + manual runs | detection rate and latency per backend |
 
@@ -128,3 +128,11 @@ Why `latency_raw.csv` exists: a percentile of percentiles is not the percentile.
 With raw samples the whole run has a real p50 and p95; without them
 `benchmark.py` says so in the table instead of producing a number that looks
 precise and is not.
+
+The recorder reserves `latency_raw.csv` for `landing_error.csv`. A separate
+experiment such as `second.csv` writes `second_latency_raw.csv` in the same
+directory. The benchmark looks up the same pair. For legacy captures use
+`--raw path/to/samples.csv` only when you know the file belongs to that run.
+Trial IDs are checked, but unrelated experiments can reuse the same IDs.
+Without a raw file, the reported p50 is the median of per-trial medians.
+Missing metrics appear as `null` in JSON and `n/a` in Markdown.

@@ -11,6 +11,8 @@ from pathlib import Path
 
 import numpy as np
 
+from uav_tracking.result_files import raw_latency_path
+
 HEADER = [
     "trial",
     "target_id",
@@ -20,8 +22,6 @@ HEADER = [
     "success",
     "notes",
 ]
-
-RAW_NAME = "latency_raw.csv"
 
 
 def localise_targets(
@@ -129,7 +129,7 @@ class MissionRecorder:
         """
         if not self._latencies_ms:
             return
-        path = self.path.with_name(RAW_NAME)
+        path = raw_latency_path(self.path)
         write_header = not path.exists() or path.stat().st_size == 0
         with path.open("a", newline="", encoding="utf-8") as handle:
             writer = csv.writer(handle)
